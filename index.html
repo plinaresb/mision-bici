@@ -15,13 +15,13 @@
       overflow: hidden;
       user-select: none;
       -webkit-user-select: none;
-      touch-action: none;
     }
 
     #game {
       display: block;
       width: 100%;
       height: 100%;
+      touch-action: none;
     }
 
     #hud {
@@ -140,6 +140,7 @@
       font-weight: bold;
       letter-spacing: 0.08em;
       cursor: pointer;
+      touch-action: manipulation;
       box-shadow: 0 0 16px rgba(0, 240, 255, 0.35);
       text-decoration: none;
     }
@@ -155,11 +156,19 @@
       border: 1px solid rgba(57, 255, 20, 0.45);
       background: rgba(57, 255, 20, 0.07);
       border-radius: 12px;
-      padding: 12px 16px;
-      max-width: 330px;
+      padding: 14px 16px;
+      max-width: 340px;
       font-size: 13px;
-      line-height: 1.55;
+      line-height: 1.6;
       color: #dcffe0;
+      text-align: left;
+    }
+
+    .win-note {
+      font-size: 13px;
+      color: #00f0ff;
+      font-weight: bold;
+      letter-spacing: 0.04em;
     }
 
     .hint-small {
@@ -196,22 +205,22 @@
   <div class="badge">RETO DE HOCKEY PATINES</div>
   <h1>TANDA DE<br>PENALTIS</h1>
   <p>Mete <strong>5 goles</strong> al portero para desbloquear el archivo secreto.</p>
-  <button class="btn" id="start-btn">JUGAR</button>
+  <button class="btn" id="start-btn" type="button">JUGAR</button>
   <span class="hint-small">Desliza hacia la portería o toca donde quieras tirar</span>
 </div>
 
 <!-- Victoria -->
 <div id="win-screen" class="overlay hidden">
-  <div class="badge">¡5 GOLES! ARCHIVO DESBLOQUEADO</div>
+  <div class="badge">¡5 GOLES! PROTOTIPO DESBLOQUEADO</div>
   <h1>¡SORPRESA!</h1>
-  <p>¡Crack! Pero el premio no era de hockey... mira lo que viene de camino.</p>
+  <p>¡Crack! Pero el premio no era de hockey... aquí tienes tu misión de montaje:</p>
   <div class="win-box">
-    1. Sube el brillo del móvil al <strong>100%</strong><br>
-    2. Apaga las luces de la habitación<br>
-    3. Coloca la pirámide en el centro
+    1. Abre la caja con las <strong>piezas en 3D</strong><br>
+    2. Une el cuadro, la horquilla, el basculante, las ruedas, el sillín, el manillar y los pedales<br>
+    3. Coloca la figura en su <strong>peana expositor</strong>
   </div>
-  <a class="btn btn-green" href="holograma.html">ACTIVAR HOLOGRAMA</a>
-  <button class="btn" id="replay-btn" style="padding:8px 18px; font-size:12px;">VOLVER A JUGAR</button>
+  <div class="win-note">¡Monta el prototipo... la de verdad está en camino!</div>
+  <button class="btn btn-green" id="replay-btn" type="button">VOLVER A JUGAR</button>
 </div>
 
 <script>
@@ -227,11 +236,30 @@
   const startBtn = document.getElementById('start-btn');
   const replayBtn = document.getElementById('replay-btn');
 
+  // Helper compatible con cualquier navegador (sustituye a ctx.roundRect)
+  function roundedRectPath(x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
   // --- AUDIO RETRO (sin archivos externos) ---
   let audioCtx = null;
   function beep(freq, endFreq, dur, type = 'triangle', vol = 0.08) {
     try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = type;
@@ -253,31 +281,9 @@
 
   // --- DIMENSIONES Y GEOMETRÍA ---
   let W = 0, H = 0;
-  let goal = { x: 0, y: 0, w: 0, h: 0 };
+  let goal = { x: 0, y: 0, w: 0, h: 0, c: 28 };
   let ballStart = { x: 0, y: 0 };
-
-  function resize() {
-    const dpr = window.devicePixelRatio || 1;
-    W = window.innerWidth;
-    H = window.innerHeight;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const gw = Math.min(W * 0.84, 420);
-    const gh = Math.min(H * 0.26, 200);
-    goal = {
-      x: (W - gw) / 2,
-      y: H * 0.22,
-      w: gw,
-      h: gh
-    };
-    ballStart = { x: W / 2, y: H * 0.82 };
-    if (phase === 'aim') {
-      ball.x = ballStart.x;
-      ball.y = ballStart.y;
-    }
-  }
+  const KEEPER_SCALE = 0.86;
 
   // --- ESTADO ---
   const GOALS_TO_WIN = 5;
@@ -290,10 +296,10 @@
   let lastTime = 0;
 
   const keeper = {
-    x: 0.5,         // posición normalizada 0..1 dentro de la portería
+    x: 0.5,
     dir: 1,
-    speed: 1.18,    // velocidad inicial más ágil
-    fakeTimer: 1.4, // temporizador para cambios de ritmo/dirección
+    speed: 1.18,
+    fakeTimer: 1.4,
     px: 0,
     py: 0
   };
@@ -303,14 +309,39 @@
     sx: 0, sy: 0,
     tx: 0, ty: 0,
     t: 0,
-    dur: 0.44,      // vuelo un pelín más largo para que el portero reaccione
-    r: 16
+    dur: 0.44,
+    r: 15
   };
 
   let stickSwing = 0;
   let dragStart = null;
   let dragCurr = null;
   let particles = [];
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const gw = Math.min(W * 0.72, 330);
+    const gh = Math.min(H * 0.19, 148);
+    const ch = Math.min(gw * 0.12, gh * 0.26, 34);
+    goal = {
+      x: (W - gw) / 2,
+      y: H * 0.28,
+      w: gw,
+      h: gh,
+      c: ch
+    };
+    ballStart = { x: W / 2, y: H * 0.82 };
+    if (phase === 'aim') {
+      ball.x = ballStart.x;
+      ball.y = ballStart.y;
+    }
+  }
 
   resize();
   window.addEventListener('resize', resize);
@@ -415,7 +446,7 @@
     if (dist > 35 && dy < -20) {
       const ratio = (goal.y + goal.h * 0.55 - ballStart.y) / dy;
       const aimX = ballStart.x + dx * Math.min(ratio * 0.9, 3.2);
-      const aimY = goal.y + goal.h * Math.max(0.18, Math.min(0.88, 1 - Math.abs(dy) / (H * 0.5)));
+      const aimY = goal.y + goal.h * Math.max(0.14, Math.min(0.88, 1 - Math.abs(dy) / (H * 0.5)));
       shootTo(aimX, aimY);
     } else {
       shootTo(e.clientX, e.clientY);
@@ -424,7 +455,17 @@
     dragCurr = null;
   });
 
-  // --- DIBUJO ---
+  function traceGoalPath() {
+    const { x, y, w, h, c } = goal;
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + c);
+    ctx.lineTo(x + c, y);
+    ctx.lineTo(x + w - c, y);
+    ctx.lineTo(x + w, y + c);
+    ctx.lineTo(x + w, y + h);
+  }
+
   function drawRink() {
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#040914');
@@ -445,7 +486,7 @@
     ctx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.ellipse(W / 2, goal.y + goal.h, goal.w * 0.42, 34, 0, 0, Math.PI);
+    ctx.ellipse(W / 2, goal.y + goal.h, goal.w * 0.45, 30, 0, 0, Math.PI);
     ctx.stroke();
 
     ctx.fillStyle = 'rgba(0, 240, 255, 0.45)';
@@ -455,95 +496,208 @@
   }
 
   function drawGoal() {
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.05)';
-    ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+    const { x, y, w, h } = goal;
 
-    ctx.strokeStyle = netRipple > 0 ? 'rgba(57, 255, 20, 0.55)' : 'rgba(200, 240, 255, 0.22)';
+    ctx.save();
+    traceGoalPath();
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.05)';
+    ctx.fill();
+    ctx.clip();
+
+    ctx.strokeStyle = netRipple > 0 ? 'rgba(57, 255, 20, 0.55)' : 'rgba(200, 240, 255, 0.24)';
     ctx.lineWidth = 1;
-    const step = 18;
+    const step = 16;
     const wobble = Math.sin(netRipple * 26) * netRipple * 7;
 
-    for (let x = goal.x + step; x < goal.x + goal.w; x += step) {
+    for (let gx = x + step; gx < x + w; gx += step) {
       ctx.beginPath();
-      ctx.moveTo(x, goal.y);
-      ctx.quadraticCurveTo(x + wobble, goal.y + goal.h / 2, x, goal.y + goal.h);
+      ctx.moveTo(gx, y);
+      ctx.quadraticCurveTo(gx + wobble, y + h / 2, gx, y + h);
       ctx.stroke();
     }
-    for (let y = goal.y + step; y < goal.y + goal.h; y += step) {
+    for (let gy = y + step; gy < y + h; gy += step) {
       ctx.beginPath();
-      ctx.moveTo(goal.x, y);
-      ctx.quadraticCurveTo(goal.x + goal.w / 2, y + wobble * 0.6, goal.x + goal.w, y);
+      ctx.moveTo(x, gy);
+      ctx.quadraticCurveTo(x + w / 2, gy + wobble * 0.6, x + w, gy);
       ctx.stroke();
     }
+    ctx.restore();
 
+    ctx.save();
     ctx.strokeStyle = '#ff3b3b';
     ctx.shadowColor = '#ff3b3b';
     ctx.shadowBlur = 10;
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(goal.x, goal.y + goal.h);
-    ctx.lineTo(goal.x, goal.y);
-    ctx.lineTo(goal.x + goal.w, goal.y);
-    ctx.lineTo(goal.x + goal.w, goal.y + goal.h);
+    traceGoalPath();
     ctx.stroke();
     ctx.restore();
   }
 
   function drawKeeper() {
-    const kx = goal.x + 36 + keeper.x * (goal.w - 72);
+    const margin = 36;
+    const kx = goal.x + margin + keeper.x * (goal.w - margin * 2);
     const ky = goal.y + goal.h - 4;
     keeper.px = kx;
     keeper.py = ky;
 
     ctx.save();
     ctx.translate(kx, ky);
+    ctx.scale(KEEPER_SCALE, KEEPER_SCALE);
 
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    // Sombra bajo los patines
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 30, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1, 42, 7.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Guardas
-    ctx.fillStyle = '#00f0ff';
+    // Patines 2x2 (quad) asomando bajo las guardas
+    [-22, 22].forEach(sx => {
+      ctx.fillStyle = '#1f2937';
+      roundedRectPath(sx - 9, -7, 18, 7, 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff9f43';
+      ctx.beginPath();
+      ctx.arc(sx - 5, -1.5, 2.2, 0, Math.PI * 2);
+      ctx.arc(sx + 5, -1.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Guardas de portero (muy anchas y rectangulares)
+    function drawLegPad(side) {
+      ctx.save();
+      ctx.translate(side * 19, -5);
+      ctx.rotate(side * -0.05);
+
+      ctx.fillStyle = '#00e5ff';
+      ctx.strokeStyle = '#04121f';
+      ctx.lineWidth = 2.2;
+      roundedRectPath(-17, -56, 34, 54, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#0099bb';
+      roundedRectPath(side === -1 ? 9 : -15, -54, 6, 50, 3);
+      ctx.fill();
+
+      ctx.strokeStyle = '#04121f';
+      ctx.lineWidth = 1.6;
+      [-43, -31, -18].forEach(ry => {
+        ctx.beginPath();
+        ctx.moveTo(-16, ry);
+        ctx.lineTo(16, ry);
+        ctx.stroke();
+      });
+
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(-13, -53, 26, 4);
+
+      ctx.restore();
+    }
+    drawLegPad(-1);
+    drawLegPad(1);
+
+    // Peto / camiseta ancha
+    ctx.fillStyle = '#0c2d48';
+    ctx.strokeStyle = '#00f0ff';
+    ctx.lineWidth = 2.4;
+    roundedRectPath(-27, -91, 54, 41, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.16)';
+    ctx.fillRect(-19, -81, 38, 10);
+
+    // Brazo izquierdo
+    ctx.strokeStyle = '#0c2d48';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-24, -81);
+    ctx.lineTo(-37, -64);
+    ctx.stroke();
+
+    // Guante tipo pala (bloqueador rectangular)
+    ctx.save();
+    ctx.translate(-42, -62);
+    ctx.rotate(-0.18);
+    ctx.fillStyle = '#00e5ff';
+    ctx.strokeStyle = '#04121f';
+    ctx.lineWidth = 2.2;
+    roundedRectPath(-12, -20, 22, 34, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e6faff';
+    ctx.fillRect(-9, -16, 4, 26);
+    ctx.strokeStyle = '#04121f';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-11, -3);
+    ctx.lineTo(9, -3);
+    ctx.stroke();
+    ctx.restore();
+
+    // Brazo derecho
+    ctx.strokeStyle = '#0c2d48';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(24, -81);
+    ctx.lineTo(35, -62);
+    ctx.stroke();
+
+    // Guante de stick
+    ctx.fillStyle = '#00e5ff';
+    ctx.strokeStyle = '#04121f';
+    ctx.lineWidth = 2;
+    roundedRectPath(28, -68, 15, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Stick de portero
+    ctx.strokeStyle = '#ff9f43';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(35, -60);
+    ctx.lineTo(44, -24);
+    ctx.stroke();
+    ctx.fillStyle = '#ff9f43';
+    ctx.strokeStyle = '#04121f';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(41, -28);
+    ctx.lineTo(48, -28);
+    ctx.lineTo(54, -4);
+    ctx.lineTo(42, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#ff9f43';
+    ctx.beginPath();
+    ctx.moveTo(46, -5);
+    ctx.lineTo(61, -3);
+    ctx.stroke();
+
+    // Casco integral con rejilla
+    ctx.fillStyle = '#e6faff';
     ctx.strokeStyle = '#04121f';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(-24, -48, 20, 46, 5);
-    ctx.roundRect(4, -48, 20, 46, 5);
+    ctx.arc(0, -104, 15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Cuerpo
-    ctx.fillStyle = '#0c2d48';
-    ctx.strokeStyle = '#00f0ff';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(-22, -86, 44, 42, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Casco
-    ctx.fillStyle = '#e6faff';
-    ctx.beginPath();
-    ctx.arc(0, -98, 15, 0, Math.PI * 2);
-    ctx.fill();
     ctx.strokeStyle = '#050911';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-10, -95); ctx.lineTo(10, -95);
-    ctx.moveTo(-9, -90);  ctx.lineTo(9, -90);
+    ctx.lineWidth = 1.5;
+    roundedRectPath(-10, -108, 20, 13, 4);
     ctx.stroke();
-
-    // Stick del portero
-    ctx.strokeStyle = '#ff9f43';
-    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.moveTo(22, -62);
-    ctx.lineTo(40, -12);
-    ctx.lineTo(48, -6);
+    ctx.moveTo(-10, -102); ctx.lineTo(10, -102);
+    ctx.moveTo(-4, -108);  ctx.lineTo(-4, -95);
+    ctx.moveTo(4, -108);   ctx.lineTo(4, -95);
     ctx.stroke();
 
     ctx.restore();
@@ -557,7 +711,7 @@
 
     const ratio = (goal.y + goal.h * 0.55 - ballStart.y) / dy;
     const aimX = Math.max(goal.x - 10, Math.min(goal.x + goal.w + 10, ballStart.x + dx * Math.min(ratio * 0.9, 3.2)));
-    const aimY = Math.max(goal.y + 12, Math.min(goal.y + goal.h - 10, goal.y + goal.h * Math.max(0.18, Math.min(0.88, 1 - Math.abs(dy) / (H * 0.5)))));
+    const aimY = Math.max(goal.y + 10, Math.min(goal.y + goal.h - 10, goal.y + goal.h * Math.max(0.14, Math.min(0.88, 1 - Math.abs(dy) / (H * 0.5)))));
 
     ctx.save();
     ctx.setLineDash([7, 7]);
@@ -630,39 +784,45 @@
   }
 
   function resolveShot() {
-    const insideOuter =
-      ball.tx >= goal.x &&
-      ball.tx <= goal.x + goal.w &&
-      ball.ty >= goal.y &&
-      ball.ty <= goal.y + goal.h;
+    const { x, y, w, h, c } = goal;
+    const tx = ball.tx;
+    const ty = ball.ty;
 
-    const hitPost =
-      insideOuter &&
-      (ball.tx < goal.x + 11 || ball.tx > goal.x + goal.w - 11 || ball.ty < goal.y + 11);
+    const insideBox = tx >= x && tx <= x + w && ty >= y && ty <= y + h;
+    const lx = tx - x;
+    const rx = (x + w) - tx;
+    const dy = ty - y;
+    const outsideLeftChamfer  = lx + dy < c - 4;
+    const outsideRightChamfer = rx + dy < c - 4;
+    const insideOuter = insideBox && !outsideLeftChamfer && !outsideRightChamfer;
 
-    // Hitbox más justa: cuerpo + guardas + un pequeño extra en el lado del stick
-    const relX = ball.tx - keeper.px;
-    const hitLeftSide = relX >= -44 && relX <= 0;
-    const hitRightSide = relX > 0 && relX <= 50;
-    const hitKeeper =
-      (hitLeftSide || hitRightSide) &&
-      ball.ty >= keeper.py - 108 &&
-      ball.ty <= keeper.py + 8;
+    const postW = 10;
+    const onSideOrTop = tx < x + postW || tx > x + w - postW || ty < y + postW;
+    const onLeftChamfer  = lx + dy >= c - 4 && lx + dy <= c + 9;
+    const onRightChamfer = rx + dy >= c - 4 && rx + dy <= c + 9;
+    const hitPost = insideOuter && (onSideOrTop || onLeftChamfer || onRightChamfer);
+
+    const relX = (tx - keeper.px) / KEEPER_SCALE;
+    const relY = (ty - keeper.py) / KEEPER_SCALE;
+    const hitBodyOrPads   = Math.abs(relX) <= 38 && relY >= -114 && relY <= 8;
+    const hitBlockerGlove = relX >= -56 && relX <= -28 && relY >= -86 && relY <= -44;
+    const hitStickSide    = relX >= 30 && relX <= 62 && relY >= -34 && relY <= 8;
+    const hitKeeper = hitBodyOrPads || hitBlockerGlove || hitStickSide;
 
     if (!insideOuter) {
       sfxSave();
       showFlash('¡FUERA!', '#ff9f43');
-      spawnBurst(ball.tx, ball.ty, '#ff9f43', 14);
+      spawnBurst(tx, ty, '#ff9f43', 14);
     } else if (hitPost) {
       sfxPost();
       navigator.vibrate?.(70);
       showFlash('¡AL PALO!', '#ff9f43');
-      spawnBurst(ball.tx, ball.ty, '#ff9f43', 20);
+      spawnBurst(tx, ty, '#ff9f43', 20);
     } else if (hitKeeper) {
       sfxSave();
       navigator.vibrate?.(90);
       showFlash('¡PARADA!', '#ff4757');
-      spawnBurst(ball.tx, ball.ty, '#ff4757', 20);
+      spawnBurst(tx, ty, '#ff4757', 20);
     } else {
       goals++;
       netRipple = 1;
@@ -670,7 +830,7 @@
       sfxGoal();
       navigator.vibrate?.([80, 40, 120]);
       showFlash('¡GOLAZO!', '#39ff14');
-      spawnBurst(ball.tx, ball.ty, '#39ff14', 32);
+      spawnBurst(tx, ty, '#39ff14', 32);
       updateHUD();
 
       if (goals >= GOALS_TO_WIN) {
@@ -693,10 +853,9 @@
     const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
     lastTime = ts;
 
-    // Movimiento del portero
+    const margin = 36;
     if (state === 'play' && phase === 'shot') {
-      // Pequeña reacción/estirón hacia el lado del tiro
-      const targetNorm = Math.max(0, Math.min(1, (ball.tx - (goal.x + 36)) / (goal.w - 72)));
+      const targetNorm = Math.max(0, Math.min(1, (ball.tx - (goal.x + margin)) / (goal.w - margin * 2)));
       const diff = targetNorm - keeper.x;
       const reactSpeed = 0.45 + goals * 0.06;
       keeper.x += Math.sign(diff) * Math.min(Math.abs(diff), reactSpeed * dt);
@@ -705,7 +864,6 @@
       if (keeper.x > 1) { keeper.x = 1; keeper.dir = -1; }
       if (keeper.x < 0) { keeper.x = 0; keeper.dir = 1; }
 
-      // A partir del 2º gol mete pequeños amagos de cambio de dirección
       if (state === 'play' && goals >= 2) {
         keeper.fakeTimer -= dt;
         if (keeper.fakeTimer <= 0) {
